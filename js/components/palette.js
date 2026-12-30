@@ -21,31 +21,30 @@ const Palette = (function () {
 
     const input = document.getElementById('palette-input');
     const list = document.getElementById('palette-list');
-
-    function render(filter) {
+    
+    async function render(filter) {
       const f = (filter || '').toLowerCase().trim();
-      const filtered = commands.filter((c) => {
+      const staticList = commands.filter((c) => {
         if (!f) return true;
-        return c.label.toLowerCase().includes(f) ||
-          (c.keywords || '').toLowerCase().includes(f);
+        return c.label.toLowerCase().includes(f) || (c.keywords || '').toLowerCase().includes(f);
       });
-
-      if (!filtered.length) {
+      let dataList = [];
+      if (window.SearchData && f.length >= 2) {
+        try { dataList = await window.SearchData.run(f); } catch (e) { dataList = []; }
+      }
+      const all = staticList.concat(dataList).slice(0, 20);
+      if (!all.length) {
         list.innerHTML = '<div class="palette-empty">No matching commands</div>';
         return;
       }
-
       list.innerHTML = '';
-      filtered.slice(0, 20).forEach((c, i) => {
+      all.forEach((c, i) => {
         const row = document.createElement('button');
         row.className = 'palette-item' + (i === 0 ? ' active' : '');
         row.innerHTML =
           '<span class="palette-label">' + Utils.escapeHtml(c.label) + '</span>' +
           (c.hint ? '<span class="palette-hint">' + Utils.escapeHtml(c.hint) + '</span>' : '');
-        row.addEventListener('click', () => {
-          Modal.close();
-          c.run();
-        });
+        row.addEventListener('click', () => { Modal.close(); c.run(); });
         list.appendChild(row);
       });
     }
