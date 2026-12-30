@@ -1,149 +1,122 @@
-/* ============ Command Center / Dashboard ============ */
+/* js/modules/dashboard.js */
 (function () {
-  Router.register('dashboard', {
-    title: 'Overview',
-    render: renderDashboard
-  });
+  'use strict';
 
-  function greeting() {
-    const h = new Date().getHours();
-    if (h < 5) return 'Good night';
+  function greetingText() {
+    var h = new Date().getHours();
     if (h < 12) return 'Good morning';
     if (h < 17) return 'Good afternoon';
-    if (h < 22) return 'Good evening';
-    return 'Good night';
+    return 'Good evening';
   }
 
-  async function renderDashboard(root) {
-    const [tasks, notes, goals, habits] = await Promise.all([
+  function render(container) {
+    var today = Utils.todayStr();
+    return Promise.all([
       DB.getAll('tasks'),
-      DB.getAll('notes'),
+      DB.getAll('habits'),
       DB.getAll('goals'),
-      DB.getAll('habits')
-    ]);
-
-    const today = Utils.todayStr();
-    const todaysTasks = tasks.filter((t) => t.dueDate === today);
-    const pendingTasks = tasks.filter((t) => !t.completed);
-    const completedTasks = tasks.filter((t) => t.completed);
-    const activeGoals = goals.filter((g) => g.status !== 'completed');
-    const recentNotes = notes
-      .slice()
-      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-      .slice(0, 5);
-
-    const now = new Date();
-    const dateStr = now.toLocaleDateString(undefined, {
-      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-    });
-
-    root.innerHTML =
-      '<div class="greeting fade-in">' +
-        '<h2>' + greeting() + '</h2>' +
-        '<div class="greeting-meta">' +
-          '<span>' + Utils.escapeHtml(dateStr) + '</span>' +
-          '<span>•</span>' +
-          '<span class="greeting-clock" id="live-clock"></span>' +
-        '</div>' +
-      '</div>' +
-
-      '<div class="capture-bar" style="margin-bottom: var(--space-5);">' +
-        '<input id="dash-capture-input" placeholder="Quick capture — type a note and press Enter…" autocomplete="off">' +
-        '<button class="btn btn-primary btn-sm" id="dash-capture-btn">' +
-          Utils.icon('plus') + 'Add' +
-        '</button>' +
-      '</div>' +
-
-      '<div class="grid grid-4" style="margin-bottom: var(--space-5);">' +
-        statCard('check-square', 'Pending Tasks', pendingTasks.length, completedTasks.length + ' completed') +
-        statCard('repeat', 'Habits', habits.length, habits.length ? 'Track in Habits' : 'No habits yet') +
-        statCard('target', 'Active Goals', activeGoals.length, goals.length + ' total') +
-        statCard('calendar', 'Tasks Today', todaysTasks.length, today) +
-      '</div>' +
-
-      '<div class="grid grid-2">' +
-        '<div class="card">' +
-          '<div class="card-head">' +
-            '<h3>Recent Notes</h3>' +
-            '<a class="btn btn-ghost btn-sm" href="#/capture">Open Capture</a>' +
-          '</div>' +
-          (recentNotes.length
-            ? '<div class="list">' + recentNotes.map((n) =>
-                '<div class="list-item">' +
-                  Utils.icon('edit') +
-                  '<span class="list-item-text">' + Utils.escapeHtml(n.text || '') + '</span>' +
-                  '<span class="list-item-meta">' + Utils.escapeHtml(Utils.formatDate(n.createdAt)) + '</span>' +
-                '</div>'
-              ).join('') + '</div>'
-            : '<div class="muted" style="font-size:13px;padding:var(--space-4) 0;">No notes yet. Use the capture bar above.</div>') +
-        '</div>' +
-
-        '<div class="card">' +
-          '<div class="card-head"><h3>Quick Actions</h3></div>' +
-          '<div class="list">' +
-            quickAction('check-square', 'New Task', '#/tasks') +
-            quickAction('target', 'New Goal', '#/goals') +
-            quickAction('repeat', 'New Habit', '#/habits') +
-            quickAction('calendar', 'New Event', '#/calendar') +
-          '</div>' +
-        '</div>' +
-      '</div>';
-
-    // Live clock
-    const clockEl = document.getElementById('live-clock');
-    function updateClock() {
-      if (!clockEl || !document.body.contains(clockEl)) return false;
-      clockEl.textContent = new Date().toLocaleTimeString(undefined, {
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      DB.getAll('notes')
+    ]).then(function (res) {
+      var tasks = res[0];
+      var habits = res[1];
+      var goals = res[2];
+      var notes = res[3].sort(function (a, b) {
+        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
       });
-      return true;
-    }
-    updateClock();
-    const interval = setInterval(() => {
-      if (!updateClock()) clearInterval(interval);
-    }, 1000);
 
-    // Quick capture wiring
-    const input = document.getElementById('dash-capture-input');
-    const btn = document.getElementById('dash-capture-btn');
-    async function addNote() {
-      const text = input.value.trim();
-      if (!text) return;
-      await DB.put('notes', {
-        id: Utils.uid(),
-        text,
-        createdAt: new Date().toISOString()
+      var pendingTasks = tasks.filter(function (t) { return t.status !== 'done'; });
+      var tasksToday = pendingTasks.filter(function (t) { return t.dueDate === today; });
+      var activeGoals = goals.filter(function (g) { return g.status === 'active'; });
+      var recentNotes = notes.slice(0, 5);
+
+      container.innerHTML = '<div class="stack">'
+        + '<section class="card hero-clock">'
+        + '<div>'
+        + '<h2 style="font-size:22px;font-weight:600">' + Utils.escapeHtml(greetingText()) + '</h2>'
+        + '<p class="clock-date" id="dash-date">' + Utils.escapeHtml(Utils.formatDate(new Date())) + '</p>'
+        + '</div>'
+        + '<div class="clock-time" id="dash-clock">' + Utils.escapeHtml(Utils.formatTime(new Date(), true)) + '</div>'
+        + '</section>'
+
+        + '<section class="card">'
+        + '<form class="capture-bar" id="dash-capture-form">'
+        + '<input type="text" class="input" id="dash-capture-input" placeholder="Quick capture a thought, idea, or note and press Enter..." autocomplete="off">'
+        + '<button type="submit" class="btn btn-primary">' + Utils.icon('plus') + '<span>Save</span></button>'
+        + '</form>'
+        + '</section>'
+
+        + '<section class="grid-4">'
+        + '<div class="stat-card"><span class="stat-label">Pending Tasks</span><span class="stat-value">' + pendingTasks.length + '</span><span class="stat-meta">' + tasks.length + ' total</span></div>'
+        + '<div class="stat-card"><span class="stat-label">Habits</span><span class="stat-value">' + habits.length + '</span><span class="stat-meta">Tracked daily</span></div>'
+        + '<div class="stat-card"><span class="stat-label">Active Goals</span><span class="stat-value">' + activeGoals.length + '</span><span class="stat-meta">' + goals.length + ' total</span></div>'
+        + '<div class="stat-card"><span class="stat-label">Tasks Today</span><span class="stat-value">' + tasksToday.length + '</span><span class="stat-meta">Due ' + Utils.escapeHtml(today) + '</span></div>'
+        + '</section>'
+
+        + '<section class="grid-2">'
+        + '<div class="card">'
+        + '<div class="card-head"><h3 class="card-title">Recent Notes</h3><a class="btn btn-ghost btn-sm" href="#/capture">View all</a></div>'
+        + (recentNotes.length
+          ? '<div class="stack" style="gap:8px">' + recentNotes.map(function (n) {
+              return '<div class="list-item"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + Utils.escapeHtml(n.text) + '</span>'
+                + '<span class="text-muted" style="font-size:11px;flex-shrink:0">' + Utils.escapeHtml(Utils.formatDate(n.createdAt)) + '</span></div>';
+            }).join('') + '</div>'
+          : '<div class="empty-state">' + Utils.icon('zap') + '<h3>No notes yet</h3><p>Use the quick capture bar above to jot down your first note.</p></div>')
+        + '</div>'
+
+        + '<div class="card">'
+        + '<div class="card-head"><h3 class="card-title">Quick Actions</h3></div>'
+        + '<div class="grid-2" style="gap:10px">'
+        + '<button type="button" class="btn" id="qa-task">' + Utils.icon('check-square') + '<span>New Task</span></button>'
+        + '<button type="button" class="btn" id="qa-goal">' + Utils.icon('target') + '<span>New Goal</span></button>'
+        + '<button type="button" class="btn" id="qa-habit">' + Utils.icon('repeat') + '<span>New Habit</span></button>'
+        + '<button type="button" class="btn" id="qa-event">' + Utils.icon('calendar') + '<span>New Event</span></button>'
+        + '</div>'
+        + '</div>'
+        + '</section>'
+        + '</div>';
+
+      var form = document.getElementById('dash-capture-form');
+      var input = document.getElementById('dash-capture-input');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = input.value.trim();
+        if (!text) return;
+        DB.put('notes', { id: Utils.uid('note'), text: text, createdAt: new Date().toISOString() })
+          .then(function () {
+            Notifications.success('Note saved');
+            Router.render();
+          })
+          .catch(function (err) { Notifications.error(err.message); });
       });
-      input.value = '';
-      Notifications.success('Note saved');
-      renderDashboard(root);
-    }
-    btn.addEventListener('click', addNote);
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') addNote();
+
+      document.getElementById('qa-task').addEventListener('click', function () {
+        Router.navigate('tasks');
+        setTimeout(function () { if (window.TasksModule && window.TasksModule.openCreate) window.TasksModule.openCreate(); }, 60);
+      });
+      document.getElementById('qa-goal').addEventListener('click', function () {
+        Router.navigate('goals');
+        setTimeout(function () { if (window.GoalsModule && window.GoalsModule.openCreate) window.GoalsModule.openCreate(); }, 60);
+      });
+      document.getElementById('qa-habit').addEventListener('click', function () {
+        Router.navigate('habits');
+        setTimeout(function () { if (window.HabitsModule && window.HabitsModule.openCreate) window.HabitsModule.openCreate(); }, 60);
+      });
+      document.getElementById('qa-event').addEventListener('click', function () {
+        Router.navigate('calendar');
+        setTimeout(function () { if (window.CalendarModule && window.CalendarModule.openCreate) window.CalendarModule.openCreate(); }, 60);
+      });
+
+      var timer = setInterval(function () {
+        var c = document.getElementById('dash-clock');
+        var d = document.getElementById('dash-date');
+        var now = new Date();
+        if (c) c.textContent = Utils.formatTime(now, true);
+        if (d) d.textContent = Utils.formatDate(now);
+      }, 1000);
+
+      return function () { clearInterval(timer); };
     });
   }
 
-  function statCard(iconName, label, value, sub) {
-    return (
-      '<div class="stat">' +
-        '<div class="stat-top">' +
-          '<span class="stat-label">' + Utils.escapeHtml(label) + '</span>' +
-          Utils.icon(iconName) +
-        '</div>' +
-        '<div class="stat-value">' + Utils.escapeHtml(String(value)) + '</div>' +
-        '<div class="stat-sub">' + Utils.escapeHtml(sub || '') + '</div>' +
-      '</div>'
-    );
-  }
-
-  function quickAction(iconName, label, href) {
-    return (
-      '<a class="list-item" href="' + href + '">' +
-        Utils.icon(iconName) +
-        '<span class="list-item-text">' + Utils.escapeHtml(label) + '</span>' +
-        Utils.icon('arrow-right') +
-      '</a>'
-    );
-  }
+  Router.register('dashboard', { title: 'Overview', icon: 'home', render: render });
 })();

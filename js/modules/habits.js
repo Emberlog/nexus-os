@@ -1,125 +1,141 @@
+/* js/modules/habits.js */
 (function () {
-  Router.register('habits', { title: 'Habits', render: renderHabits });
+  'use strict';
 
-  async function renderHabits(root) {
-    const [habits, logs] = await Promise.all([DB.getAll('habits'), DB.getAll('habit_logs')]);
-    const today = Utils.todayStr();
-
-    root.innerHTML =
-      '<div class="page-header">' +
-        '<div><h2>Habits</h2><p>Track daily routines and build streaks.</p></div>' +
-        '<button class="btn btn-primary" id="new-habit-btn">' + Utils.icon('plus') + 'New Habit</button>' +
-      '</div>' +
-      (habits.length
-        ? '<div class="card"><div class="list">' + habits.map((h) => habitRow(h, logs, today)).join('') + '</div></div>'
-        : '<div class="empty-state"><div class="empty-icon">' + Utils.icon('repeat') + '</div>' +
-          '<h2>No habits yet</h2><p>Start tracking your daily routines.</p></div>');
-
-    document.getElementById('new-habit-btn').addEventListener('click', () => openHabitForm(null, () => renderHabits(root)));
-
-    root.querySelectorAll('[data-check]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const habitId = b.dataset.check;
-        const existing = logs.find((l) => l.habitId === habitId && l.date === today);
-        if (existing) await DB.remove('habit_logs', existing.id);
-        else await DB.put('habit_logs', { id: Utils.uid(), habitId, date: today, createdAt: new Date().toISOString() });
-        renderHabits(root);
-      });
-    });
-    root.querySelectorAll('[data-edit-h]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const h = await DB.get('habits', b.dataset.editH);
-        openHabitForm(h, () => renderHabits(root));
-      });
-    });
-    root.querySelectorAll('[data-del-h]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        if (!confirm('Delete this habit and all its logs?')) return;
-        await DB.remove('habits', b.dataset.delH);
-        const allLogs = await DB.getAll('habit_logs');
-        for (const l of allLogs) if (l.habitId === b.dataset.delH) await DB.remove('habit_logs', l.id);
-        Notifications.info('Habit deleted');
-        renderHabits(root);
-      });
-    });
-  }
-
-  function habitRow(h, logs, today) {
-    const myLogs = logs.filter((l) => l.habitId === h.id);
-    const doneToday = myLogs.some((l) => l.date === today);
-    const streak = calculateStreak(myLogs);
-    const last30 = lastNDays(30);
-    const cells = last30.map((d) => {
-      const done = myLogs.some((l) => l.date === d);
-      return '<div class="habit-cell' + (done ? ' done' : '') + (d === today ? ' today' : '') + '"></div>';
-    }).join('');
-    return '<div class="habit-row">' +
-      '<div class="habit-info">' +
-        '<div class="habit-name">' + Utils.escapeHtml(h.name) + '</div>' +
-        '<div class="habit-streak">' + streak + ' day streak · ' + myLogs.length + ' total check-ins</div>' +
-        '<div class="habit-grid">' + cells + '</div>' +
-      '</div>' +
-      '<div style="display:flex;gap:4px;align-items:center;">' +
-        '<button class="icon-btn" data-edit-h="' + Utils.escapeHtml(h.id) + '">' + Utils.icon('edit') + '</button>' +
-        '<button class="icon-btn" data-del-h="' + Utils.escapeHtml(h.id) + '">' + Utils.icon('trash') + '</button>' +
-        '<button class="habit-toggle' + (doneToday ? ' done' : '') + '" data-check="' + Utils.escapeHtml(h.id) + '" aria-label="Check-in">' +
-          (doneToday ? Utils.icon('check-square') : Utils.icon('plus')) +
-        '</button>' +
-      '</div>' +
-    '</div>';
-  }
-
-  function calculateStreak(logs) {
-    if (!logs.length) return 0;
-    const dates = new Set(logs.map((l) => l.date));
-    let streak = 0;
-    const d = new Date();
-    while (true) {
-      const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      if (dates.has(ds)) { streak++; d.setDate(d.getDate() - 1); }
-      else break;
+  function computeStreak(dateSet, today) {
+    var streak = 0;
+    var cur = today;
+    while (dateSet[cur]) {
+      streak++;
+      cur = Utils.addDays(cur, -1);
     }
     return streak;
   }
 
-  function lastNDays(n) {
-    const out = [];
-    const d = new Date();
-    for (let i = n - 1; i >= 0; i--) {
-      const dt = new Date(d); dt.setDate(dt.getDate() - i);
-      out.push(dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'));
-    }
-    return out;
-  }
-
-  function openHabitForm(existing, onSave) {
-    const h = existing || {};
-    const form = document.createElement('div');
-    form.innerHTML =
-      '<div class="field"><label>Habit name</label><input class="input" id="hf-name" value="' + Utils.escapeHtml(h.name || '') + '" required></div>' +
-      '<div class="field"><label>Description</label><textarea class="textarea" id="hf-desc">' + Utils.escapeHtml(h.description || '') + '</textarea></div>' +
-      '<div class="field"><label>Category</label><input class="input" id="hf-cat" value="' + Utils.escapeHtml(h.category || '') + '"></div>';
+  function openHabitModal(habit) {
+    var isEdit = Boolean(habit);
+    var h = habit || { name: '', description: '', category: '' };
+    var body = '<div class="field"><label for="h-name">Habit Name</label><input class="input" id="h-name" value="' + Utils.escapeHtml(h.name) + '" placeholder="Morning walk, Read 20 pages..."></div>'
+      + '<div class="field"><label for="h-desc">Description</label><textarea class="textarea" id="h-desc" placeholder="Why this habit matters...">' + Utils.escapeHtml(h.description || '') + '</textarea></div>'
+      + '<div class="field"><label for="h-cat">Category</label><input class="input" id="h-cat" value="' + Utils.escapeHtml(h.category || '') + '" placeholder="Health, Focus, Learning..."></div>';
 
     Modal.open({
-      title: existing ? 'Edit Habit' : 'New Habit',
-      content: form,
+      title: isEdit ? 'Edit Habit' : 'New Habit',
+      body: body,
       actions: [
-        { label: 'Cancel', variant: 'ghost', onClick: () => Modal.close() },
-        { label: existing ? 'Save' : 'Create', variant: 'primary', onClick: async (overlay) => {
-          const name = overlay.querySelector('#hf-name').value.trim();
-          if (!name) { Notifications.error('Name required'); return; }
-          await DB.put('habits', {
-            id: existing ? h.id : Utils.uid(),
-            name,
-            description: overlay.querySelector('#hf-desc').value.trim(),
-            category: overlay.querySelector('#hf-cat').value.trim(),
-            createdAt: existing ? h.createdAt : new Date().toISOString()
-          });
-          Modal.close();
-          Notifications.success(existing ? 'Habit updated' : 'Habit created');
-          onSave();
-        }}
+        { label: 'Cancel', variant: 'ghost', onClick: Modal.close },
+        {
+          label: isEdit ? 'Save' : 'Create Habit',
+          variant: 'primary',
+          onClick: function (el, close) {
+            var name = el.querySelector('#h-name').value.trim();
+            if (!name) { Notifications.error('Habit name is required'); return; }
+            DB.put('habits', {
+              id: isEdit ? h.id : Utils.uid('habit'),
+              name: name,
+              description: el.querySelector('#h-desc').value.trim(),
+              category: el.querySelector('#h-cat').value.trim(),
+              createdAt: isEdit ? h.createdAt : new Date().toISOString()
+            }).then(function () {
+              close();
+              Notifications.success(isEdit ? 'Habit updated' : 'Habit created');
+              Router.render();
+            }).catch(function (err) { Notifications.error(err.message); });
+          }
+        }
       ]
     });
   }
+
+  function render(container) {
+    var today = Utils.todayStr();
+    var days30 = [];
+    for (var i = 29; i >= 0; i--) days30.push(Utils.addDays(today, -i));
+
+    return Promise.all([DB.getAll('habits'), DB.getAll('habit_logs')]).then(function (res) {
+      var habits = res[0];
+      var logs = res[1];
+      var logMap = {};
+      logs.forEach(function (l) {
+        if (!logMap[l.habitId]) logMap[l.habitId] = {};
+        logMap[l.habitId][l.date] = l;
+      });
+
+      container.innerHTML = '<div class="stack">'
+        + '<div class="page-head">'
+        + '<div><h2>Habits</h2><p class="page-sub">Daily check-ins, streaks, and 30-day consistency.</p></div>'
+        + '<button type="button" class="btn btn-primary" id="new-habit-btn">' + Utils.icon('plus') + '<span>New Habit</span></button>'
+        + '</div>'
+        + (habits.length
+          ? '<div class="grid-2">' + habits.map(function (h) {
+              var dates = logMap[h.id] || {};
+              var checkedToday = Boolean(dates[today]);
+              var streak = computeStreak(dates, today);
+              var total = Object.keys(dates).length;
+              var cells = days30.map(function (d) {
+                var cls = 'habit-cell' + (dates[d] ? ' done' : '') + (d === today ? ' today' : '');
+                return '<div class="' + cls + '" title="' + Utils.escapeHtml(d) + (dates[d] ? ' (Completed)' : '') + '"></div>';
+              }).join('');
+              return '<div class="card">'
+                + '<div class="row-between">'
+                + '<div><div style="font-weight:600;font-size:15px">' + Utils.escapeHtml(h.name) + '</div>'
+                + (h.category ? '<span class="badge" style="margin-top:4px">' + Utils.escapeHtml(h.category) + '</span>' : '')
+                + '</div>'
+                + '<div class="row">'
+                + '<button type="button" class="btn btn-sm ' + (checkedToday ? 'btn-primary' : '') + '" data-checkin="' + Utils.escapeHtml(h.id) + '">'
+                + (checkedToday ? Utils.icon('check') + '<span>Done Today</span>' : '<span>Check In</span>') + '</button>'
+                + '<button type="button" class="icon-btn" data-edit="' + Utils.escapeHtml(h.id) + '" aria-label="Edit habit">' + Utils.icon('edit') + '</button>'
+                + '<button type="button" class="icon-btn" data-del="' + Utils.escapeHtml(h.id) + '" aria-label="Delete habit">' + Utils.icon('trash') + '</button>'
+                + '</div></div>'
+                + (h.description ? '<p class="muted" style="font-size:12px;margin-top:8px">' + Utils.escapeHtml(h.description) + '</p>' : '')
+                + '<div class="row" style="margin-top:10px;gap:14px;font-size:12px">'
+                + '<span><strong>' + streak + '</strong> <span class="muted">day streak</span></span>'
+                + '<span><strong>' + total + '</strong> <span class="muted">total check-ins</span></span>'
+                + '</div>'
+                + '<div class="habit-grid" aria-label="Last 30 days">' + cells + '</div>'
+                + '</div>';
+            }).join('') + '</div>'
+          : '<div class="card"><div class="empty-state">' + Utils.icon('repeat') + '<h3>No habits tracked</h3><p>Add a daily habit to start building streaks and 30-day heatmaps.</p></div></div>')
+        + '</div>';
+
+      var byId = {};
+      habits.forEach(function (h) { byId[h.id] = h; });
+
+      document.getElementById('new-habit-btn').addEventListener('click', function () { openHabitModal(null); });
+
+      container.querySelectorAll('[data-checkin]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var hid = btn.getAttribute('data-checkin');
+          var existing = logMap[hid] && logMap[hid][today];
+          var op = existing
+            ? DB.remove('habit_logs', existing.id)
+            : DB.put('habit_logs', { id: hid + '_' + today, habitId: hid, date: today, createdAt: new Date().toISOString() });
+          op.then(function () {
+            Notifications.success(existing ? 'Check-in removed' : 'Checked in for today');
+            Router.render();
+          }).catch(function (err) { Notifications.error(err.message); });
+        });
+      });
+
+      container.querySelectorAll('[data-edit]').forEach(function (btn) {
+        btn.addEventListener('click', function () { openHabitModal(byId[btn.getAttribute('data-edit')]); });
+      });
+
+      container.querySelectorAll('[data-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var h = byId[btn.getAttribute('data-del')];
+          if (!h) return;
+          Modal.confirm('Delete habit', 'Delete "' + h.name + '" and its check-in history?', function () {
+            var related = logs.filter(function (l) { return l.habitId === h.id; });
+            Promise.all([DB.remove('habits', h.id)].concat(related.map(function (l) { return DB.remove('habit_logs', l.id); })))
+              .then(function () { Notifications.info('Habit deleted'); Router.render(); })
+              .catch(function (err) { Notifications.error(err.message); });
+          }, 'Delete');
+        });
+      });
+    });
+  }
+
+  window.HabitsModule = { openCreate: function () { openHabitModal(null); } };
+  Router.register('habits', { title: 'Habits', icon: 'repeat', render: render });
 })();

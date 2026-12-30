@@ -1,87 +1,58 @@
-/* ============ Sidebar controller ============ */
-const Sidebar = (function () {
-  const MOBILE_BREAKPOINT = 768;
+/* js/components/sidebar.js */
+(function () {
+  'use strict';
 
-  function isMobile() {
-    return window.innerWidth <= MOBILE_BREAKPOINT;
+  function applyCollapsed(collapsed) {
+    var app = document.getElementById('app');
+    if (!app) return;
+    app.classList.toggle('sidebar-collapsed', Boolean(collapsed));
   }
 
-  function getEls() {
-    return {
-      sidebar: document.getElementById('sidebar'),
-      overlay: document.getElementById('sidebar-overlay'),
-      menuBtn: document.getElementById('menu-toggle'),
-      closeBtn: document.getElementById('sidebar-close'),
-      collapseBtn: document.getElementById('sidebar-collapse')
-    };
+  function openMobile() {
+    var sb = document.getElementById('sidebar');
+    var bd = document.getElementById('sidebar-backdrop');
+    if (sb) sb.classList.add('mobile-open');
+    if (bd) bd.classList.add('open');
   }
 
-  function openDrawer() {
-    const { sidebar, overlay } = getEls();
-    sidebar.classList.add('open');
-    overlay.classList.add('show');
+  function closeMobile() {
+    var sb = document.getElementById('sidebar');
+    var bd = document.getElementById('sidebar-backdrop');
+    if (sb) sb.classList.remove('mobile-open');
+    if (bd) bd.classList.remove('open');
   }
 
-  function closeDrawer() {
-    const { sidebar, overlay } = getEls();
-    sidebar.classList.remove('open');
-    overlay.classList.remove('show');
-  }
-
-  function toggleCollapse() {
-    const { sidebar } = getEls();
-    const collapsed = sidebar.classList.toggle('collapsed');
-    Settings.set('sidebarCollapsed', collapsed);
-  }
-
-  function setActive(name) {
-    document.querySelectorAll('.nav-item').forEach((el) => {
-      if (el.dataset.route === name) el.classList.add('active');
-      else el.classList.remove('active');
+  function setActive(route) {
+    document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (a) {
+      a.classList.toggle('active', a.getAttribute('data-route') === route);
     });
   }
 
   function init() {
-    const { sidebar, overlay, menuBtn, closeBtn, collapseBtn } = getEls();
+    applyCollapsed(Settings.get('sidebarCollapsed'));
 
-    // Restore collapsed state (desktop only)
-    if (!isMobile() && Settings.get('sidebarCollapsed')) {
-      sidebar.classList.add('collapsed');
+    var collapseBtn = document.getElementById('sidebar-collapse-btn');
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', function () {
+        var next = !Settings.get('sidebarCollapsed');
+        Settings.set('sidebarCollapsed', next);
+        applyCollapsed(next);
+      });
     }
 
-    menuBtn.addEventListener('click', () => {
-      if (isMobile()) openDrawer();
-      else toggleCollapse();
-    });
-
-    closeBtn.addEventListener('click', closeDrawer);
-    overlay.addEventListener('click', closeDrawer);
-
-    collapseBtn.addEventListener('click', toggleCollapse);
-
-    // Close drawer after nav click on mobile
-    document.querySelectorAll('.nav-item').forEach((el) => {
-      el.addEventListener('click', () => {
-        if (isMobile()) closeDrawer();
-      });
-    });
-
-    // Handle resize transitions
-    window.addEventListener('resize', () => {
-      if (isMobile()) {
-        sidebar.classList.remove('collapsed');
-        closeDrawer();
-      } else {
-        closeDrawer();
-        if (Settings.get('sidebarCollapsed')) sidebar.classList.add('collapsed');
-      }
-    });
-
-    // Esc closes drawer
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && isMobile()) closeDrawer();
-    });
+    var menuBtn = document.getElementById('mobile-menu-btn');
+    var closeBtn = document.getElementById('sidebar-close');
+    var backdrop = document.getElementById('sidebar-backdrop');
+    if (menuBtn) menuBtn.addEventListener('click', openMobile);
+    if (closeBtn) closeBtn.addEventListener('click', closeMobile);
+    if (backdrop) backdrop.addEventListener('click', closeMobile);
   }
 
-  return { init, setActive, openDrawer, closeDrawer };
+  window.Sidebar = {
+    init: init,
+    setActive: setActive,
+    applyCollapsed: applyCollapsed,
+    openMobile: openMobile,
+    closeMobile: closeMobile
+  };
 })();

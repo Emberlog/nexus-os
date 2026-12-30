@@ -1,152 +1,213 @@
+/* js/modules/finance.js */
 (function () {
-  Router.register('finance', { title: 'Finance', render: renderFinance });
+  'use strict';
 
-  async function renderFinance(root) {
-    const [txs, budgets] = await Promise.all([DB.getAll('transactions'), DB.getAll('budgets')]);
-    const month = new Date().toISOString().slice(0, 7);
-    const monthTxs = txs.filter((t) => (t.date || '').slice(0, 7) === month);
-    const income = monthTxs.filter((t) => t.type === 'income').reduce((s, t) => s + (t.amount || 0), 0);
-    const expense = monthTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + (t.amount || 0), 0);
-    const balance = income - expense;
-
-    const catTotals = {};
-    monthTxs.filter((t) => t.type === 'expense').forEach((t) => {
-      const c = t.category || 'Other';
-      catTotals[c] = (catTotals[c] || 0) + (t.amount || 0);
-    });
-    const cats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).slice(0, 6);
-
-    root.innerHTML =
-      '<div class="page-header">' +
-        '<div><h2>Finance Tracker</h2><p>All data stays private and local.</p></div>' +
-        '<div style="display:flex;gap:8px;">' +
-          '<button class="btn btn-ghost" id="new-tx-btn">' + Utils.icon('plus') + 'Transaction</button>' +
-          '<button class="btn btn-primary" id="new-budget-btn">' + Utils.icon('target') + 'Budget</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="grid grid-3" style="margin-bottom:var(--space-5);">' +
-        '<div class="stat"><div class="stat-top"><span class="stat-label">Income (month)</span>' + Utils.icon('wallet') + '</div><div class="stat-value">' + Utils.escapeHtml(fmtMoney(income)) + '</div></div>' +
-        '<div class="stat"><div class="stat-top"><span class="stat-label">Expenses (month)</span>' + Utils.icon('wallet') + '</div><div class="stat-value">' + Utils.escapeHtml(fmtMoney(expense)) + '</div></div>' +
-        '<div class="stat"><div class="stat-top"><span class="stat-label">Balance</span>' + Utils.icon('chart') + '</div><div class="stat-value">' + Utils.escapeHtml(fmtMoney(balance)) + '</div></div>' +
-      '</div>' +
-      '<div class="grid grid-2">' +
-        '<div class="card">' +
-          '<div class="card-head"><h3>Spending by Category</h3></div>' +
-          (cats.length ? svgBars(cats.map(([c, v]) => ({ label: c, value: v }))) : '<div class="muted" style="font-size:13px;">No expenses this month.</div>') +
-        '</div>' +
-        '<div class="card">' +
-          '<div class="card-head"><h3>Budgets</h3></div>' +
-          (budgets.length
-            ? '<div class="list">' + budgets.map((b) => {
-                const spent = catTotals[b.category] || 0;
-                const pct = b.amount ? Math.min(100, Math.round((spent / b.amount) * 100)) : 0;
-                return '<div class="list-item" style="flex-direction:column;align-items:stretch;gap:6px;">' +
-                  '<div style="display:flex;justify-content:space-between;">' +
-                    '<span>' + Utils.escapeHtml(b.category) + '</span>' +
-                    '<span class="list-item-meta">' + Utils.escapeHtml(fmtMoney(spent)) + ' / ' + Utils.escapeHtml(fmtMoney(b.amount)) + '</span>' +
-                  '</div>' +
-                  '<div class="progress-bar"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-                  '<button class="btn btn-danger btn-sm" data-del-b="' + Utils.escapeHtml(b.id) + '" style="align-self:flex-end;">' + Utils.icon('trash') + 'Remove</button>' +
-                '</div>';
-              }).join('') + '</div>'
-            : '<div class="muted" style="font-size:13px;">No budgets set.</div>') +
-        '</div>' +
-      '</div>' +
-      '<div class="card" style="margin-top:var(--space-4);">' +
-        '<div class="card-head"><h3>Recent Transactions</h3></div>' +
-        (txs.length
-          ? '<div class="list">' + txs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 20).map(txRow).join('') + '</div>'
-          : '<div class="muted" style="font-size:13px;">No transactions yet.</div>') +
-      '</div>';
-
-    document.getElementById('new-tx-btn').addEventListener('click', () => openTxForm(() => renderFinance(root)));
-    document.getElementById('new-budget-btn').addEventListener('click', () => openBudgetForm(() => renderFinance(root)));
-    root.querySelectorAll('[data-del-tx]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Delete this transaction?')) return;
-      await DB.remove('transactions', b.dataset.delTx);
-      Notifications.info('Deleted'); renderFinance(root);
-    }));
-    root.querySelectorAll('[data-del-b]').forEach((b) => b.addEventListener('click', async () => {
-      await DB.remove('budgets', b.dataset.delB);
-      Notifications.info('Budget removed'); renderFinance(root);
-    }));
+  function fmtMoney(n) {
+    var v = Number(n) || 0;
+    return v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  function fmtMoney(n) { return '₹' + (n || 0).toFixed(2); }
+  function openTxModal(tx) {
+    var isEdit = Boolean(tx);
+    var t = tx || { type: 'expense', amount: '', category: '', description: '', date: Utils.todayStr() };
+    var body = '<div class="grid-2">'
+      + '<div class="field"><label for="tx-type">Type</label><select class="select" id="tx-type">'
+      + '<option value="expense"' + (t.type === 'expense' ? ' selected' : '') + '>Expense</option>'
+      + '<option value="income"' + (t.type === 'income' ? ' selected' : '') + '>Income</option>'
+      + '</select></div>'
+      + '<div class="field"><label for="tx-amt">Amount</label><input type="number" step="0.01" min="0" class="input" id="tx-amt" value="' + Utils.escapeHtml(t.amount) + '" placeholder="0.00"></div>'
+      + '</div>'
+      + '<div class="grid-2">'
+      + '<div class="field"><label for="tx-cat">Category</label><input class="input" id="tx-cat" value="' + Utils.escapeHtml(t.category || '') + '" placeholder="Food, Rent, Salary..."></div>'
+      + '<div class="field"><label for="tx-date">Date</label><input type="date" class="input" id="tx-date" value="' + Utils.escapeHtml(t.date || Utils.todayStr()) + '"></div>'
+      + '</div>'
+      + '<div class="field"><label for="tx-desc">Description</label><input class="input" id="tx-desc" value="' + Utils.escapeHtml(t.description || '') + '" placeholder="Optional note"></div>';
 
-  function txRow(t) {
-    return '<div class="tx-item">' +
-      Utils.icon(t.type === 'income' ? 'plus' : 'wallet') +
-      '<div style="flex:1;min-width:0;">' +
-        '<div style="font-size:13px;">' + Utils.escapeHtml(t.description || t.category || 'Transaction') + '</div>' +
-        '<div class="tx-meta">' + Utils.escapeHtml(t.date || '') + (t.category ? ' · ' + Utils.escapeHtml(t.category) : '') + '</div>' +
-      '</div>' +
-      '<div class="tx-amount ' + t.type + '">' + (t.type === 'income' ? '+' : '-') + Utils.escapeHtml(fmtMoney(t.amount)) + '</div>' +
-      '<button class="icon-btn" data-del-tx="' + Utils.escapeHtml(t.id) + '">' + Utils.icon('trash') + '</button>' +
-    '</div>';
-  }
-
-  function svgBars(items) {
-    const max = Math.max(...items.map((i) => i.value), 1);
-    const w = 40, gap = 12, h = 140;
-    const totalW = items.length * (w + gap);
-    return '<svg class="chart-svg" viewBox="0 0 ' + totalW + ' 170" preserveAspectRatio="xMidYMid meet">' +
-      items.map((it, i) => {
-        const barH = (it.value / max) * h;
-        const x = i * (w + gap);
-        return '<rect class="bar" x="' + x + '" y="' + (h - barH) + '" width="' + w + '" height="' + barH + '" rx="3"></rect>' +
-          '<text class="label" x="' + (x + w / 2) + '" y="' + (h + 14) + '" text-anchor="middle">' + Utils.escapeHtml(it.label.slice(0, 7)) + '</text>' +
-          '<text class="value" x="' + (x + w / 2) + '" y="' + (h - barH - 4) + '" text-anchor="middle">' + Math.round(it.value) + '</text>';
-      }).join('') + '</svg>';
-  }
-
-  function openTxForm(onSave) {
-    const form = document.createElement('div');
-    form.innerHTML =
-      '<div class="field"><label>Type</label><select class="select" id="tf-type"><option value="expense">Expense</option><option value="income">Income</option></select></div>' +
-      '<div class="field"><label>Amount</label><input class="input" type="number" step="0.01" id="tf-amount" required></div>' +
-      '<div class="field"><label>Category</label><input class="input" id="tf-cat" placeholder="Food, Transport, etc."></div>' +
-      '<div class="field"><label>Description</label><input class="input" id="tf-desc"></div>' +
-      '<div class="field"><label>Date</label><input class="input" type="date" id="tf-date" value="' + Utils.todayStr() + '"></div>';
     Modal.open({
-      title: 'New Transaction', content: form,
+      title: isEdit ? 'Edit Transaction' : 'New Transaction',
+      body: body,
       actions: [
-        { label: 'Cancel', variant: 'ghost', onClick: () => Modal.close() },
-        { label: 'Save', variant: 'primary', onClick: async (o) => {
-          const amt = parseFloat(o.querySelector('#tf-amount').value);
-          if (!amt || amt <= 0) { Notifications.error('Valid amount required'); return; }
-          await DB.put('transactions', {
-            id: Utils.uid(),
-            type: o.querySelector('#tf-type').value,
-            amount: amt,
-            category: o.querySelector('#tf-cat').value.trim(),
-            description: o.querySelector('#tf-desc').value.trim(),
-            date: o.querySelector('#tf-date').value,
-            createdAt: new Date().toISOString()
-          });
-          Modal.close(); Notifications.success('Saved'); onSave();
-        }}
+        { label: 'Cancel', variant: 'ghost', onClick: Modal.close },
+        {
+          label: isEdit ? 'Save' : 'Add Transaction',
+          variant: 'primary',
+          onClick: function (el, close) {
+            var amount = Number(el.querySelector('#tx-amt').value);
+            var category = el.querySelector('#tx-cat').value.trim() || 'General';
+            if (!amount || amount <= 0) { Notifications.error('Enter a valid amount'); return; }
+            DB.put('transactions', {
+              id: isEdit ? t.id : Utils.uid('tx'),
+              type: el.querySelector('#tx-type').value,
+              amount: amount,
+              category: category,
+              description: el.querySelector('#tx-desc').value.trim(),
+              date: el.querySelector('#tx-date').value || Utils.todayStr(),
+              createdAt: isEdit ? t.createdAt : new Date().toISOString()
+            }).then(function () {
+              close();
+              Notifications.success(isEdit ? 'Transaction updated' : 'Transaction added');
+              Router.render();
+            }).catch(function (err) { Notifications.error(err.message); });
+          }
+        }
       ]
     });
   }
 
-  function openBudgetForm(onSave) {
-    const form = document.createElement('div');
-    form.innerHTML =
-      '<div class="field"><label>Category</label><input class="input" id="bf-cat" required></div>' +
-      '<div class="field"><label>Monthly limit</label><input class="input" type="number" step="0.01" id="bf-amt" required></div>';
+  function openBudgetModal(budget) {
+    var isEdit = Boolean(budget);
+    var b = budget || { category: '', limit: '' };
+    var body = '<div class="field"><label for="b-cat">Category</label><input class="input" id="b-cat" value="' + Utils.escapeHtml(b.category) + '" placeholder="Food, Transport..."></div>'
+      + '<div class="field"><label for="b-lim">Monthly Limit</label><input type="number" step="0.01" min="1" class="input" id="b-lim" value="' + Utils.escapeHtml(b.limit) + '" placeholder="500"></div>';
+
     Modal.open({
-      title: 'Set Budget', content: form,
+      title: isEdit ? 'Edit Budget' : 'New Monthly Budget',
+      body: body,
       actions: [
-        { label: 'Cancel', variant: 'ghost', onClick: () => Modal.close() },
-        { label: 'Save', variant: 'primary', onClick: async (o) => {
-          const cat = o.querySelector('#bf-cat').value.trim();
-          const amt = parseFloat(o.querySelector('#bf-amt').value);
-          if (!cat || !amt) { Notifications.error('All fields required'); return; }
-          await DB.put('budgets', { id: Utils.uid(), category: cat, amount: amt, createdAt: new Date().toISOString() });
-          Modal.close(); Notifications.success('Budget set'); onSave();
-        }}
+        { label: 'Cancel', variant: 'ghost', onClick: Modal.close },
+        {
+          label: 'Save Budget',
+          variant: 'primary',
+          onClick: function (el, close) {
+            var category = el.querySelector('#b-cat').value.trim();
+            var limit = Number(el.querySelector('#b-lim').value);
+            if (!category || !limit || limit <= 0) { Notifications.error('Category and valid limit required'); return; }
+            DB.put('budgets', {
+              id: isEdit ? b.id : Utils.uid('bud'),
+              category: category,
+              limit: limit,
+              createdAt: isEdit ? b.createdAt : new Date().toISOString()
+            }).then(function () {
+              close();
+              Notifications.success('Budget saved');
+              Router.render();
+            }).catch(function (err) { Notifications.error(err.message); });
+          }
+        }
       ]
     });
   }
+
+  function render(container) {
+    var monthPrefix = Utils.todayStr().slice(0, 7);
+    return Promise.all([DB.getAll('transactions'), DB.getAll('budgets')]).then(function (res) {
+      var txs = res[0].sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+      var budgets = res[1];
+      var monthTxs = txs.filter(function (t) { return String(t.date || '').slice(0, 7) === monthPrefix; });
+
+      var income = 0, expense = 0;
+      var byCat = {};
+      monthTxs.forEach(function (t) {
+        var amt = Number(t.amount) || 0;
+        if (t.type === 'income') income += amt;
+        else {
+          expense += amt;
+          var cat = t.category || 'General';
+          byCat[cat] = (byCat[cat] || 0) + amt;
+        }
+      });
+      var balance = income - expense;
+
+      var chartItems = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; }).slice(0, 8).map(function (c) {
+        return { label: c.slice(0, 10), value: Math.round(byCat[c]) };
+      });
+
+      var txById = {};
+      txs.forEach(function (t) { txById[t.id] = t; });
+      var budById = {};
+      budgets.forEach(function (b) { budById[b.id] = b; });
+
+      container.innerHTML = '<div class="stack">'
+        + '<div class="page-head">'
+        + '<div><h2>Finance Tracker</h2><p class="page-sub">Local cashflow and budgets for ' + Utils.escapeHtml(monthPrefix) + '.</p></div>'
+        + '<div class="row">'
+        + '<button type="button" class="btn" id="new-bud-btn">' + Utils.icon('plus') + '<span>New Budget</span></button>'
+        + '<button type="button" class="btn btn-primary" id="new-tx-btn">' + Utils.icon('plus') + '<span>Add Transaction</span></button>'
+        + '</div></div>'
+
+        + '<section class="grid-3">'
+        + '<div class="stat-card"><span class="stat-label">Monthly Income</span><span class="stat-value text-success">' + fmtMoney(income) + '</span><span class="stat-meta">' + monthPrefix + '</span></div>'
+        + '<div class="stat-card"><span class="stat-label">Monthly Expenses</span><span class="stat-value text-danger">' + fmtMoney(expense) + '</span><span class="stat-meta">' + monthPrefix + '</span></div>'
+        + '<div class="stat-card"><span class="stat-label">Net Balance</span><span class="stat-value">' + fmtMoney(balance) + '</span><span class="stat-meta">Income minus expenses</span></div>'
+        + '</section>'
+
+        + '<section class="grid-2">'
+        + '<div class="card">'
+        + '<div class="card-head"><h3 class="card-title">Spending by Category (This Month)</h3></div>'
+        + (chartItems.length
+          ? Utils.renderBarChart(chartItems, { ariaLabel: 'Monthly spending by category' })
+          : '<div class="empty-state">' + Utils.icon('chart') + '<h3>No expenses this month</h3><p>Add an expense transaction to visualize category spending.</p></div>')
+        + '</div>'
+
+        + '<div class="card">'
+        + '<div class="card-head"><h3 class="card-title">Monthly Budgets</h3></div>'
+        + (budgets.length
+          ? '<div class="stack" style="gap:10px">' + budgets.map(function (b) {
+              var spent = byCat[b.category] || 0;
+              var pct = Math.min(100, Math.round((spent / Math.max(1, b.limit)) * 100));
+              var barCls = spent > b.limit ? 'danger' : pct >= 80 ? 'warn' : '';
+              return '<div>'
+                + '<div class="row-between" style="font-size:12px;margin-bottom:4px">'
+                + '<strong>' + Utils.escapeHtml(b.category) + '</strong>'
+                + '<span class="row" style="gap:6px"><span class="muted">' + fmtMoney(spent) + ' / ' + fmtMoney(b.limit) + '</span>'
+                + '<button type="button" class="icon-btn" style="width:24px;height:24px" data-edit-bud="' + Utils.escapeHtml(b.id) + '" aria-label="Edit budget">' + Utils.icon('edit') + '</button>'
+                + '<button type="button" class="icon-btn" style="width:24px;height:24px" data-del-bud="' + Utils.escapeHtml(b.id) + '" aria-label="Delete budget">' + Utils.icon('trash') + '</button></span>'
+                + '</div>'
+                + '<div class="progress"><div class="progress-bar ' + barCls + '" style="width:' + pct + '%"></div></div>'
+                + '</div>';
+            }).join('') + '</div>'
+          : '<div class="empty-state">' + Utils.icon('wallet') + '<h3>No budgets set</h3><p>Create category limits to monitor monthly spending.</p></div>')
+        + '</div>'
+        + '</section>'
+
+        + '<section class="card">'
+        + '<div class="card-head"><h3 class="card-title">Recent Transactions</h3></div>'
+        + (txs.length
+          ? '<div class="stack" style="gap:8px">' + txs.slice(0, 30).map(function (t) {
+              var sign = t.type === 'income' ? '+' : '-';
+              var cls = t.type === 'income' ? 'text-success' : 'text-danger';
+              return '<div class="list-item">'
+                + '<div style="min-width:0;flex:1">'
+                + '<div class="row" style="gap:8px"><strong>' + Utils.escapeHtml(t.category || 'General') + '</strong>'
+                + (t.description ? '<span class="muted" style="font-size:12px">' + Utils.escapeHtml(t.description) + '</span>' : '') + '</div>'
+                + '<div class="text-muted" style="font-size:11px">' + Utils.escapeHtml(Utils.formatDate(t.date)) + '</div>'
+                + '</div>'
+                + '<div class="row">'
+                + '<strong class="' + cls + '">' + sign + fmtMoney(t.amount) + '</strong>'
+                + '<button type="button" class="icon-btn" data-edit-tx="' + Utils.escapeHtml(t.id) + '" aria-label="Edit transaction">' + Utils.icon('edit') + '</button>'
+                + '<button type="button" class="icon-btn" data-del-tx="' + Utils.escapeHtml(t.id) + '" aria-label="Delete transaction">' + Utils.icon('trash') + '</button>'
+                + '</div></div>';
+            }).join('') + '</div>'
+          : '<div class="empty-state">' + Utils.icon('wallet') + '<h3>No transactions yet</h3><p>Record income or expenses to track your finances locally.</p></div>')
+        + '</section>'
+        + '</div>';
+
+      document.getElementById('new-tx-btn').addEventListener('click', function () { openTxModal(null); });
+      document.getElementById('new-bud-btn').addEventListener('click', function () { openBudgetModal(null); });
+      container.querySelectorAll('[data-edit-tx]').forEach(function (b) {
+        b.addEventListener('click', function () { openTxModal(txById[b.getAttribute('data-edit-tx')]); });
+      });
+      container.querySelectorAll('[data-del-tx]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-del-tx');
+          Modal.confirm('Delete transaction', 'Remove this transaction permanently?', function () {
+            DB.remove('transactions', id).then(function () { Notifications.info('Transaction deleted'); Router.render(); });
+          }, 'Delete');
+        });
+      });
+      container.querySelectorAll('[data-edit-bud]').forEach(function (b) {
+        b.addEventListener('click', function () { openBudgetModal(budById[b.getAttribute('data-edit-bud')]); });
+      });
+      container.querySelectorAll('[data-del-bud]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-del-bud');
+          Modal.confirm('Delete budget', 'Remove this monthly budget?', function () {
+            DB.remove('budgets', id).then(function () { Notifications.info('Budget deleted'); Router.render(); });
+          }, 'Delete');
+        });
+      });
+    });
+  }
+
+  Router.register('finance', { title: 'Finance', icon: 'wallet', render: render });
 })();

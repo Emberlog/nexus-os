@@ -1,114 +1,105 @@
-/* ============ Design tokens ============ */
+/* css/main.css */
 :root {
-  --bg: #0D0D0D;
-  --sidebar-bg: #111111;
-  --card-bg: #191919;
-  --surface: #202020;
+  --bg-main: #0D0D0D;
+  --bg-sidebar: #111111;
+  --bg-card: #191919;
+  --bg-surface: #202020;
   --border: #292929;
-  --border-soft: #1f1f1f;
-  --text: #F5F5F5;
+  --border-hover: #3A3A3A;
+  --text-primary: #F5F5F5;
   --text-secondary: #888888;
   --text-muted: #666666;
-  --accent: #FFFFFF;
-  --accent-dim: #CCCCCC;
+  --accent: #F5F5F5;
+  --accent-muted: #C8C8C8;
+  --success: #4ADE80;
+  --success-bg: rgba(74, 222, 128, 0.14);
+  --danger: #F87171;
+  --danger-bg: rgba(248, 113, 113, 0.14);
+  --warn: #FBBF24;
+  --warn-bg: rgba(251, 191, 36, 0.14);
+  --info: #93C5FD;
 
-  --radius: 12px;
-  --radius-sm: 8px;
-  --radius-lg: 16px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
 
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
 
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sidebar-w: 240px;
+  --sidebar-collapsed-w: 64px;
+  --header-h: 60px;
 
-  --transition: 0.18s ease;
-  --transition-slow: 0.28s ease;
+  --t-fast: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --t-med: 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --sidebar-width: 240px;
-  --sidebar-width-collapsed: 64px;
-  --header-height: 60px;
-
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
-  --shadow-md: 0 8px 24px rgba(0,0,0,0.5);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
-/* ============ Reset ============ */
 *, *::before, *::after { box-sizing: border-box; }
-* { margin: 0; padding: 0; }
 
-html, body { height: 100%; }
-
-body {
-  font-family: var(--font);
-  background: var(--bg);
-  color: var(--text);
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  min-height: 100vh;
 }
-
-h1, h2, h3, h4 { font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
-h1 { font-size: 20px; }
-h2 { font-size: 18px; }
-h3 { font-size: 15px; }
-h4 { font-size: 13px; }
 
 a { color: inherit; text-decoration: none; }
-button { font-family: inherit; font-size: inherit; color: inherit; background: none; border: none; cursor: pointer; }
-input, textarea, select { font-family: inherit; font-size: inherit; color: inherit; }
-
-:focus-visible {
-  outline: 2px solid var(--accent-dim);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-::selection { background: #333; color: #fff; }
-
-/* Scrollbar */
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 6px; border: 2px solid var(--bg); }
-::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
-
-/* Utilities */
-.muted { color: var(--text-muted); }
-.secondary { color: var(--text-secondary); }
-.hidden { display: none !important; }
-.sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
-}
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, h4, p { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
 
 .icon {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  flex-shrink: 0;
 }
 
-/* ============ Animation ============ */
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
 
-.fade-in { animation: fadeIn var(--transition-slow); }
-.slide-up { animation: slideUp var(--transition-slow); }
+.muted { color: var(--text-secondary); }
+.text-muted { color: var(--text-muted); }
+.text-danger { color: var(--danger); }
+.text-success { color: var(--success); }
+.mono { font-family: var(--font-mono); }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2A2A2A; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #3D3D3D; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.001ms !important;
-    transition-duration: 0.001ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

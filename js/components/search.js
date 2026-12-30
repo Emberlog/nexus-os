@@ -1,24 +1,39 @@
+/* js/components/search.js */
 (function () {
-  // Registers "search data" commands dynamically into Palette when it's opened.
-  // We hook via a small extension: Palette.open is called on Ctrl+K.
-  // Simpler: add commands on app boot that search all data on demand.
+  'use strict';
 
-  window.SearchData = {
-    async run(query) {
-      if (!query || query.length < 2) return [];
-      const q = query.toLowerCase();
-      const [tasks, goals, notes, projects, habits, events] = await Promise.all([
-        DB.getAll('tasks'), DB.getAll('goals'), DB.getAll('notes'),
-        DB.getAll('projects'), DB.getAll('habits'), DB.getAll('events')
-      ]);
-      const out = [];
-      tasks.forEach((t) => { if ((t.title || '').toLowerCase().includes(q)) out.push({ label: 'Task: ' + t.title, hint: 'Tasks', run: () => Router.navigate('tasks') }); });
-      goals.forEach((g) => { if ((g.title || '').toLowerCase().includes(q)) out.push({ label: 'Goal: ' + g.title, hint: 'Goals', run: () => Router.navigate('goals') }); });
-      notes.forEach((n) => { if ((n.text || '').toLowerCase().includes(q)) out.push({ label: 'Note: ' + n.text.slice(0, 60), hint: 'Capture', run: () => Router.navigate('capture') }); });
-      projects.forEach((p) => { if ((p.name || '').toLowerCase().includes(q)) out.push({ label: 'Project: ' + p.name, hint: 'Projects', run: () => Router.navigate('projects') }); });
-      habits.forEach((h) => { if ((h.name || '').toLowerCase().includes(q)) out.push({ label: 'Habit: ' + h.name, hint: 'Habits', run: () => Router.navigate('habits') }); });
-      events.forEach((e) => { if ((e.title || '').toLowerCase().includes(q)) out.push({ label: 'Event: ' + e.title, hint: 'Calendar', run: () => Router.navigate('calendar') }); });
-      return out.slice(0, 8);
-    }
-  };
+  function run(query) {
+    var q = String(query || '').trim().toLowerCase();
+    if (q.length < 2) return Promise.resolve([]);
+
+    var specs = [
+      { store: 'tasks', type: 'Task', route: 'tasks', icon: 'check-square', field: 'title' },
+      { store: 'goals', type: 'Goal', route: 'goals', icon: 'target', field: 'title' },
+      { store: 'notes', type: 'Note', route: 'capture', icon: 'zap', field: 'text' },
+      { store: 'projects', type: 'Project', route: 'projects', icon: 'folder', field: 'name' },
+      { store: 'habits', type: 'Habit', route: 'habits', icon: 'repeat', field: 'name' },
+      { store: 'events', type: 'Event', route: 'calendar', icon: 'calendar', field: 'title' }
+    ];
+
+    return Promise.all(specs.map(function (s) {
+      return DB.getAll(s.store).then(function (items) {
+        return items.filter(function (item) {
+          var main = String(item[s.field] || '').toLowerCase();
+          var desc = String(item.description || '').toLowerCase();
+          return main.indexOf(q) !== -1 || desc.indexOf(q) !== -1;
+        }).map(function (item) {
+          return {
+            title: String(item[s.field] || 'Untitled'),
+            type: s.type,
+            icon: s.icon,
+            action: function () { Router.navigate(s.route); }
+          };
+        });
+      }).catch(function () { return []; });
+    })).then(function (groups) {
+      return groups.reduce(function (acc, g) { return acc.concat(g); }, []);
+    });
+  }
+
+  window.SearchData = { run: run };
 })();

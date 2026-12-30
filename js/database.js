@@ -1,158 +1,179 @@
-/* ============ Database (IndexedDB with LocalStorage fallback) ============ */
-const DB = (function () {
-  const DB_NAME = 'nexus-os';
-  const DB_VERSION = 2;
-  const STORES = [
-    'tasks', 'habits', 'habit_logs', 'goals', 'events',
-    'notes', 'projects', 'transactions', 'subjects', 'sessions',
-    'budgets', 'ai_chats'
+/* js/database.js */
+(function () {
+  'use strict';
+
+  var DB_NAME = 'nexus-os';
+  var DB_VERSION = 2;
+  var STORES = [
+    'tasks', 'habits', 'habit_logs', 'goals', 'events', 'notes',
+    'projects', 'transactions', 'subjects', 'sessions', 'budgets', 'ai_chats'
   ];
 
-  let db = null;
-  let fallbackMode = false;
+  var dbInstance = null;
+  var fallbackMode = false;
+  var memStores = {};
+
+  function lsKey(store) {
+    return 'nexus-os:store:' + store;
+  }
+
+  function lsRead(store) {
+    try {
+      var raw = window.localStorage.getItem(lsKey(store));
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return memStores[store] || [];
+    }
+  }
+
+  function lsWrite(store, arr) {
+    memStores[store] = arr;
+    try {
+      window.localStorage.setItem(lsKey(store), JSON.stringify(arr));
+    } catch (e) {
+      throw new Error('Local storage quota exceeded or blocked.');
+    }
+  }
 
   function open() {
-    return new Promise((resolve) => {
-      if (!('indexedDB' in window)) {
+    if (dbInstance) return Promise.resolve(dbInstance);
+    if (fallbackMode) return Promise.resolve(null);
+
+    return new Promise(function (resolve) {
+      if (typeof window.indexedDB === 'undefined') {
         fallbackMode = true;
-        resolve(null);
-        return;
+        return resolve(null);
       }
-      let req;
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (!settled) {
+          settled = true;
+          fallbackMode = true;
+          resolve(null);
+        }
+      }, 2500);
+
       try {
-        req = indexedDB.open(DB_NAME, DB_VERSION);
-      } catch (e) {
-        fallbackMode = true;
-        resolve(null);
-        return;
+        var req = window.indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          STORES.forEach(function (name) {
+            if (!db.objectStoreNames.contains(name)) {
+              db.createObjectStore(name, { keyPath: 'id' });
+            }
+          });
+        };
+        req.onsuccess = function (e) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          dbInstance = e.target.result;
+          resolve(dbInstance);
+        };
+        req.onerror = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          fallbackMode = true;
+          resolve(null);
+        };
+        req.onblocked = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          fallbackMode = true;
+          resolve(null);
+        };
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          fallbackMode = true;
+          resolve(null);
+        }
       }
-
-      req.onupgradeneeded = (e) => {
-        const d = e.target.result;
-        STORES.forEach((name) => {
-          if (!d.objectStoreNames.contains(name)) {
-            d.createObjectStore(name, { keyPath: 'id' });
-          }
-        });
-      };
-
-      req.onsuccess = (e) => {
-        db = e.target.result;
-        resolve(db);
-      };
-
-      req.onerror = () => {
-        console.warn('IndexedDB unavailable — using fallback storage.');
-        fallbackMode = true;
-        resolve(null);
-      };
-
-      req.onblocked = () => {
-        console.warn('IndexedDB blocked — using fallback storage.');
-        fallbackMode = true;
-        resolve(null);
-      };
     });
   }
 
-  function fbKey(store) { return 'nexus-os:store:' + store; }
-
-  function fbGetAll(store) {
-    try {
-      return JSON.parse(localStorage.getItem(fbKey(store)) || '[]');
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function fbSaveAll(store, arr) {
-    try {
-      localStorage.setItem(fbKey(store), JSON.stringify(arr));
-    } catch (e) {
-      console.warn('Fallback storage write failed', e);
-    }
-  }
-
-  async function getAll(store) {
-    if (!STORES.includes(store)) throw new Error('Unknown store: ' + store);
-    if (fallbackMode || !db) return fbGetAll(store);
-    return new Promise((resolve) => {
-      const tx = db.transaction(store, 'readonly');
-      const req = tx.objectStore(store).getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => resolve([]);
+  function withStore(store, mode, fn) {
+    return open().then(function (db) {
+      if (fallbackMode || !db) return fn(null);
+      return new Promise(function (resolve, reject) {
+        try {
+          var tx = db.transaction(store, mode);
+          var os = tx.objectStore(store);
+          var req = fn(os);
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error || new Error('IndexedDB request failed')); };
+        } catch (err) {
+          reject(err);
+        }
+      });
     });
   }
 
-  async function get(store, id) {
-    if (!STORES.includes(store)) throw new Error('Unknown store: ' + store);
-    if (fallbackMode || !db) return fbGetAll(store).find((x) => x.id === id) || null;
-    return new Promise((resolve) => {
-      const tx = db.transaction(store, 'readonly');
-      const req = tx.objectStore(store).get(id);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
+  function getAll(store) {
+    return withStore(store, 'readonly', function (os) {
+      if (!os) return Promise.resolve(lsRead(store));
+      return os.getAll();
     });
   }
 
-  async function put(store, item) {
-    if (!STORES.includes(store)) throw new Error('Unknown store: ' + store);
-    if (!item || typeof item !== 'object') throw new Error('Invalid item');
-    if (!item.id) item.id = Utils.uid();
-
-    if (fallbackMode || !db) {
-      const arr = fbGetAll(store);
-      const idx = arr.findIndex((x) => x.id === item.id);
-      if (idx >= 0) arr[idx] = item; else arr.push(item);
-      fbSaveAll(store, arr);
-      return item;
-    }
-
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(store, 'readwrite');
-      tx.objectStore(store).put(item);
-      tx.oncomplete = () => resolve(item);
-      tx.onerror = () => reject(tx.error);
+  function get(store, id) {
+    return withStore(store, 'readonly', function (os) {
+      if (!os) {
+        var found = lsRead(store).find(function (x) { return x.id === id; });
+        return Promise.resolve(found || null);
+      }
+      return os.get(id);
     });
   }
 
-  async function remove(store, id) {
-    if (!STORES.includes(store)) throw new Error('Unknown store: ' + store);
-    if (fallbackMode || !db) {
-      const arr = fbGetAll(store).filter((x) => x.id !== id);
-      fbSaveAll(store, arr);
-      return;
-    }
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(store, 'readwrite');
-      tx.objectStore(store).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+  function put(store, item) {
+    if (!item || !item.id) return Promise.reject(new Error('Item must have an id'));
+    return withStore(store, 'readwrite', function (os) {
+      if (!os) {
+        var list = lsRead(store);
+        var idx = list.findIndex(function (x) { return x.id === item.id; });
+        if (idx >= 0) list[idx] = item; else list.push(item);
+        lsWrite(store, list);
+        return Promise.resolve(item.id);
+      }
+      return os.put(item);
     });
   }
 
-  async function clearStore(store) {
-    if (!STORES.includes(store)) throw new Error('Unknown store: ' + store);
-    if (fallbackMode || !db) {
-      fbSaveAll(store, []);
-      return;
-    }
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(store, 'readwrite');
-      tx.objectStore(store).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+  function remove(store, id) {
+    return withStore(store, 'readwrite', function (os) {
+      if (!os) {
+        var list = lsRead(store).filter(function (x) { return x.id !== id; });
+        lsWrite(store, list);
+        return Promise.resolve();
+      }
+      return os.delete(id);
     });
   }
 
-  return {
-    open,
-    getAll,
-    get,
-    put,
-    remove,
-    clearStore,
-    isFallback: () => fallbackMode,
-    STORES
+  function clearStore(store) {
+    return withStore(store, 'readwrite', function (os) {
+      if (!os) {
+        lsWrite(store, []);
+        return Promise.resolve();
+      }
+      return os.clear();
+    });
+  }
+
+  window.DB = {
+    STORES: STORES,
+    open: open,
+    getAll: getAll,
+    get: get,
+    put: put,
+    remove: remove,
+    clearStore: clearStore,
+    isFallback: function () { return fallbackMode; }
   };
 })();

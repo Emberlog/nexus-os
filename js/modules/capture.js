@@ -1,65 +1,63 @@
-/* ============ Quick Capture ============ */
+/* js/modules/capture.js */
 (function () {
-  Router.register('capture', {
-    title: 'Quick Capture',
-    render: renderCapture
-  });
+  'use strict';
 
-  async function renderCapture(root) {
-    const notes = (await DB.getAll('notes'))
-      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  function render(container) {
+    return DB.getAll('notes').then(function (notes) {
+      notes.sort(function (a, b) {
+        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      });
 
-    root.innerHTML =
-      '<div class="page-header">' +
-        '<div>' +
-          '<h2>Quick Capture</h2>' +
-          '<p>Jot down notes and ideas instantly. Saved locally.</p>' +
-        '</div>' +
-      '</div>' +
+      container.innerHTML = '<div class="stack">'
+        + '<div class="page-head"><div><h2>Quick Capture</h2><p class="page-sub">Frictionless local scratchpad for thoughts and notes.</p></div></div>'
+        + '<div class="card">'
+        + '<form class="capture-bar" id="cap-form">'
+        + '<input type="text" class="input" id="cap-input" placeholder="Capture a note and press Enter..." autocomplete="off">'
+        + '<button type="submit" class="btn btn-primary">' + Utils.icon('plus') + '<span>Capture</span></button>'
+        + '</form>'
+        + '</div>'
+        + '<div class="card">'
+        + (notes.length
+          ? '<div class="stack" style="gap:8px">' + notes.map(function (n) {
+              return '<div class="list-item">'
+                + '<div style="min-width:0;flex:1">'
+                + '<div style="word-break:break-word">' + Utils.escapeHtml(n.text) + '</div>'
+                + '<div class="text-muted" style="font-size:11px;margin-top:2px">' + Utils.escapeHtml(Utils.formatDate(n.createdAt)) + ' ' + Utils.escapeHtml(Utils.formatTime(n.createdAt)) + '</div>'
+                + '</div>'
+                + '<button type="button" class="icon-btn" data-del="' + Utils.escapeHtml(n.id) + '" aria-label="Delete note">' + Utils.icon('trash') + '</button>'
+                + '</div>';
+            }).join('') + '</div>'
+          : '<div class="empty-state">' + Utils.icon('zap') + '<h3>Your inbox is clear</h3><p>Type a note above and press Enter to store it locally.</p></div>')
+        + '</div>'
+        + '</div>';
 
-      '<div class="capture-bar" style="margin-bottom: var(--space-5);">' +
-        '<input id="capture-input" placeholder="Type a note or idea…" autocomplete="off">' +
-        '<button class="btn btn-primary" id="capture-btn">' + Utils.icon('plus') + 'Save</button>' +
-      '</div>' +
+      var input = document.getElementById('cap-input');
+      if (input) input.focus();
 
-      '<div class="card">' +
-        '<div class="card-head"><h3>All Notes (' + notes.length + ')</h3></div>' +
-        (notes.length
-          ? '<div class="list">' + notes.map((n) =>
-              '<div class="list-item">' +
-                Utils.icon('edit') +
-                '<span class="list-item-text">' + Utils.escapeHtml(n.text || '') + '</span>' +
-                '<span class="list-item-meta">' + Utils.escapeHtml(Utils.formatDate(n.createdAt)) + '</span>' +
-                '<button class="icon-btn" data-del="' + Utils.escapeHtml(n.id) + '" aria-label="Delete">' +
-                  Utils.icon('trash') +
-                '</button>' +
-              '</div>'
-            ).join('') + '</div>'
-          : '<div class="muted" style="font-size:13px;padding:var(--space-4) 0;">No notes yet.</div>') +
-      '</div>';
+      document.getElementById('cap-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = input.value.trim();
+        if (!text) return;
+        DB.put('notes', { id: Utils.uid('note'), text: text, createdAt: new Date().toISOString() })
+          .then(function () {
+            Notifications.success('Note captured');
+            Router.render();
+          })
+          .catch(function (err) { Notifications.error(err.message); });
+      });
 
-    const input = document.getElementById('capture-input');
-    const btn = document.getElementById('capture-btn');
-
-    async function add() {
-      const text = input.value.trim();
-      if (!text) return;
-      await DB.put('notes', { id: Utils.uid(), text, createdAt: new Date().toISOString() });
-      input.value = '';
-      Notifications.success('Saved');
-      renderCapture(root);
-    }
-
-    btn.addEventListener('click', add);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
-    setTimeout(() => input.focus(), 80);
-
-    root.querySelectorAll('[data-del]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        await DB.remove('notes', b.dataset.del);
-        Notifications.info('Note deleted');
-        renderCapture(root);
+      container.querySelectorAll('[data-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-del');
+          Modal.confirm('Delete note', 'Remove this note permanently?', function () {
+            DB.remove('notes', id)
+              .then(function () { Notifications.info('Note deleted'); Router.render(); })
+              .catch(function (err) { Notifications.error(err.message); });
+          }, 'Delete');
+        });
       });
     });
   }
+
+  Router.register('capture', { title: 'Quick Capture', icon: 'zap', render: render });
 })();

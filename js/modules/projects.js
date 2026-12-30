@@ -1,121 +1,145 @@
+/* js/modules/projects.js */
 (function () {
-  Router.register('projects', { title: 'Projects', render: renderProjects });
+  'use strict';
 
-  const STATUSES = ['planned', 'active', 'paused', 'completed'];
-
-  async function renderProjects(root) {
-    const projects = await DB.getAll('projects');
-    projects.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-
-    root.innerHTML =
-      '<div class="page-header">' +
-        '<div><h2>Projects</h2><p>Manage ongoing projects with milestones.</p></div>' +
-        '<button class="btn btn-primary" id="new-proj-btn">' + Utils.icon('plus') + 'New Project</button>' +
-      '</div>' +
-      (projects.length
-        ? '<div class="grid grid-auto">' + projects.map(projCard).join('') + '</div>'
-        : '<div class="empty-state"><div class="empty-icon">' + Utils.icon('folder') + '</div>' +
-          '<h2>No projects yet</h2><p>Start a project to organize your work.</p></div>');
-
-    document.getElementById('new-proj-btn').addEventListener('click', () => openForm(null, () => renderProjects(root)));
-    root.querySelectorAll('[data-edit-p]').forEach((b) => b.addEventListener('click', async () => {
-      const p = await DB.get('projects', b.dataset.editP);
-      openForm(p, () => renderProjects(root));
-    }));
-    root.querySelectorAll('[data-del-p]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Delete this project?')) return;
-      await DB.remove('projects', b.dataset.delP);
-      Notifications.info('Project deleted');
-      renderProjects(root);
-    }));
-    root.querySelectorAll('[data-ms-p]').forEach((cb) => cb.addEventListener('change', async () => {
-      const [pid, msid] = cb.dataset.msP.split('|');
-      const p = await DB.get('projects', pid);
-      if (!p) return;
-      const ms = (p.milestones || []).find((m) => m.id === msid);
-      if (ms) ms.done = cb.checked;
-      p.progress = computeProgress(p);
-      await DB.put('projects', p);
-      renderProjects(root);
-    }));
+  function projectProgress(p) {
+    var ms = Array.isArray(p.milestones) ? p.milestones : [];
+    if (!ms.length) return p.status === 'completed' ? 100 : 0;
+    var done = ms.filter(function (m) { return m.done; }).length;
+    return Math.round((done / ms.length) * 100);
   }
 
-  function computeProgress(p) {
-    const ms = p.milestones || [];
-    if (!ms.length) return p.progress || 0;
-    return Math.round((ms.filter((m) => m.done).length / ms.length) * 100);
+  function safeUrl(url) {
+    var u = String(url || '').trim();
+    if (/^https?:\/\//i.test(u)) return u;
+    return '';
   }
 
-  function projCard(p) {
-    const progress = computeProgress(p);
-    const ms = p.milestones || [];
-    return '<div class="item-card">' +
-      '<div class="item-card-head">' +
-        '<h3>' + Utils.escapeHtml(p.name) + '</h3>' +
-        '<span class="badge">' + Utils.escapeHtml(p.status || 'planned') + '</span>' +
-      '</div>' +
-      (p.description ? '<div class="item-card-desc">' + Utils.escapeHtml(p.description) + '</div>' : '') +
-      '<div class="progress-bar"><div class="progress-fill" style="width:' + progress + '%"></div></div>' +
-      '<div class="item-card-meta">' +
-        '<span>' + progress + '%</span>' +
-        (p.dueDate ? '<span>Due ' + Utils.escapeHtml(Utils.formatDate(p.dueDate)) + '</span>' : '') +
-        (p.githubUrl ? '<a href="' + Utils.escapeHtml(p.githubUrl) + '" target="_blank" rel="noopener" class="badge">GitHub ↗</a>' : '') +
-      '</div>' +
-      (ms.length ? '<div>' + ms.map((m) =>
-        '<label class="milestone"><input type="checkbox" data-ms-p="' + Utils.escapeHtml(p.id) + '|' + Utils.escapeHtml(m.id) + '"' + (m.done ? ' checked' : '') + '>' +
-        '<span class="' + (m.done ? 'done' : '') + '">' + Utils.escapeHtml(m.text) + '</span></label>'
-      ).join('') + '</div>' : '') +
-      '<div class="item-card-actions">' +
-        '<button class="btn btn-ghost btn-sm" data-edit-p="' + Utils.escapeHtml(p.id) + '">' + Utils.icon('edit') + 'Edit</button>' +
-        '<button class="btn btn-danger btn-sm" data-del-p="' + Utils.escapeHtml(p.id) + '">' + Utils.icon('trash') + 'Delete</button>' +
-      '</div>' +
-    '</div>';
-  }
+  function openProjectModal(proj) {
+    var isEdit = Boolean(proj);
+    var p = proj || { name: '', description: '', status: 'active', dueDate: '', repoUrl: '', milestones: [] };
+    var msLines = (p.milestones || []).map(function (m) { return m.title; }).join('\n');
 
-  function openForm(existing, onSave) {
-    const p = existing || {};
-    const msLines = (p.milestones || []).map((m) => m.text).join('\n');
-    const form = document.createElement('div');
-    form.innerHTML =
-      '<div class="field"><label>Project name</label><input class="input" id="pf-name" value="' + Utils.escapeHtml(p.name || '') + '" required></div>' +
-      '<div class="field"><label>Description</label><textarea class="textarea" id="pf-desc">' + Utils.escapeHtml(p.description || '') + '</textarea></div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
-        '<div class="field"><label>Status</label><select class="select" id="pf-status">' +
-          STATUSES.map((s) => '<option value="' + s + '"' + ((p.status || 'planned') === s ? ' selected' : '') + '>' + s + '</option>').join('') +
-        '</select></div>' +
-        '<div class="field"><label>Due date</label><input class="input" type="date" id="pf-due" value="' + Utils.escapeHtml(p.dueDate || '') + '"></div>' +
-      '</div>' +
-      '<div class="field"><label>GitHub repository URL</label><input class="input" id="pf-gh" placeholder="https://github.com/user/repo" value="' + Utils.escapeHtml(p.githubUrl || '') + '"></div>' +
-      '<div class="field"><label>Milestones (one per line)</label><textarea class="textarea" id="pf-ms">' + Utils.escapeHtml(msLines) + '</textarea></div>';
+    var body = '<div class="field"><label for="p-name">Project Name</label><input class="input" id="p-name" value="' + Utils.escapeHtml(p.name) + '" placeholder="NEXUS OS, Portfolio..."></div>'
+      + '<div class="field"><label for="p-desc">Description</label><textarea class="textarea" id="p-desc">' + Utils.escapeHtml(p.description || '') + '</textarea></div>'
+      + '<div class="grid-2">'
+      + '<div class="field"><label for="p-status">Status</label><select class="select" id="p-status">'
+      + ['planned', 'active', 'paused', 'completed'].map(function (s) {
+          return '<option value="' + s + '"' + (p.status === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>';
+        }).join('')
+      + '</select></div>'
+      + '<div class="field"><label for="p-due">Due Date</label><input type="date" class="input" id="p-due" value="' + Utils.escapeHtml(p.dueDate || '') + '"></div>'
+      + '</div>'
+      + '<div class="field"><label for="p-repo">GitHub Repository URL</label><input type="url" class="input" id="p-repo" value="' + Utils.escapeHtml(p.repoUrl || '') + '" placeholder="https://github.com/username/repo"></div>'
+      + '<div class="field"><label for="p-ms">Milestones (one per line)</label><textarea class="textarea" id="p-ms">' + Utils.escapeHtml(msLines) + '</textarea></div>';
 
     Modal.open({
-      title: existing ? 'Edit Project' : 'New Project',
-      content: form,
+      title: isEdit ? 'Edit Project' : 'New Project',
+      body: body,
       actions: [
-        { label: 'Cancel', variant: 'ghost', onClick: () => Modal.close() },
-        { label: existing ? 'Save' : 'Create', variant: 'primary', onClick: async (o) => {
-          const name = o.querySelector('#pf-name').value.trim();
-          if (!name) { Notifications.error('Name required'); return; }
-          const lines = o.querySelector('#pf-ms').value.split('\n').map((x) => x.trim()).filter(Boolean);
-          const oldMs = p.milestones || [];
-          const milestones = lines.map((text) => {
-            const old = oldMs.find((m) => m.text === text);
-            return old ? old : { id: Utils.uid(), text, done: false };
-          });
-          const item = {
-            id: existing ? p.id : Utils.uid(), name,
-            description: o.querySelector('#pf-desc').value.trim(),
-            status: o.querySelector('#pf-status').value,
-            dueDate: o.querySelector('#pf-due').value || null,
-            githubUrl: o.querySelector('#pf-gh').value.trim(),
-            milestones,
-            createdAt: existing ? p.createdAt : new Date().toISOString()
-          };
-          item.progress = computeProgress(item);
-          await DB.put('projects', item);
-          Modal.close(); Notifications.success('Saved'); onSave();
-        }}
+        { label: 'Cancel', variant: 'ghost', onClick: Modal.close },
+        {
+          label: isEdit ? 'Save' : 'Create Project',
+          variant: 'primary',
+          onClick: function (el, close) {
+            var name = el.querySelector('#p-name').value.trim();
+            if (!name) { Notifications.error('Project name is required'); return; }
+            var oldDone = {};
+            (p.milestones || []).forEach(function (m) { oldDone[m.title] = Boolean(m.done); });
+            var milestones = el.querySelector('#p-ms').value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).map(function (line) {
+              return { id: Utils.uid('pms'), title: line, done: Boolean(oldDone[line]) };
+            });
+
+            DB.put('projects', {
+              id: isEdit ? p.id : Utils.uid('proj'),
+              name: name,
+              description: el.querySelector('#p-desc').value.trim(),
+              status: el.querySelector('#p-status').value,
+              dueDate: el.querySelector('#p-due').value,
+              repoUrl: el.querySelector('#p-repo').value.trim(),
+              milestones: milestones,
+              createdAt: isEdit ? p.createdAt : new Date().toISOString()
+            }).then(function () {
+              close();
+              Notifications.success(isEdit ? 'Project updated' : 'Project created');
+              Router.render();
+            }).catch(function (err) { Notifications.error(err.message); });
+          }
+        }
       ]
     });
   }
+
+  function render(container) {
+    return DB.getAll('projects').then(function (projects) {
+      projects.sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+      var byId = {};
+      projects.forEach(function (p) { byId[p.id] = p; });
+
+      container.innerHTML = '<div class="stack">'
+        + '<div class="page-head">'
+        + '<div><h2>Projects</h2><p class="page-sub">Manage builds, milestones, and repository links.</p></div>'
+        + '<button type="button" class="btn btn-primary" id="new-proj-btn">' + Utils.icon('plus') + '<span>New Project</span></button>'
+        + '</div>'
+        + (projects.length
+          ? '<div class="grid-2">' + projects.map(function (p) {
+              var pct = projectProgress(p);
+              var repo = safeUrl(p.repoUrl);
+              var msHtml = (p.milestones || []).map(function (m, idx) {
+                return '<button type="button" class="list-item" style="width:100%;text-align:left;padding:7px 10px" data-proj="' + Utils.escapeHtml(p.id) + '" data-pms="' + idx + '">'
+                  + '<span class="row" style="gap:8px">'
+                  + '<span class="checkbox' + (m.done ? ' checked' : '') + '">' + (m.done ? Utils.icon('check') : '') + '</span>'
+                  + '<span class="' + (m.done ? 'task-done-title' : '') + '">' + Utils.escapeHtml(m.title) + '</span>'
+                  + '</span></button>';
+              }).join('');
+              return '<div class="card">'
+                + '<div class="row-between">'
+                + '<div><div style="font-weight:600;font-size:15px">' + Utils.escapeHtml(p.name) + '</div>'
+                + '<div class="row" style="margin-top:4px;gap:6px">'
+                + '<span class="badge">' + Utils.escapeHtml(p.status || 'active') + '</span>'
+                + (p.dueDate ? '<span class="text-muted" style="font-size:11px">Due ' + Utils.escapeHtml(Utils.formatDate(p.dueDate)) + '</span>' : '')
+                + (repo ? '<a class="badge" href="' + Utils.escapeHtml(repo) + '" target="_blank" rel="noopener noreferrer">GitHub ' + Utils.icon('external') + '</a>' : '')
+                + '</div></div>'
+                + '<div class="row">'
+                + '<button type="button" class="icon-btn" data-edit="' + Utils.escapeHtml(p.id) + '" aria-label="Edit project">' + Utils.icon('edit') + '</button>'
+                + '<button type="button" class="icon-btn" data-del="' + Utils.escapeHtml(p.id) + '" aria-label="Delete project">' + Utils.icon('trash') + '</button>'
+                + '</div></div>'
+                + (p.description ? '<p class="muted" style="font-size:12px;margin-top:8px">' + Utils.escapeHtml(p.description) + '</p>' : '')
+                + '<div style="margin-top:12px">'
+                + '<div class="row-between" style="font-size:12px;margin-bottom:6px"><span class="muted">Completion</span><strong>' + pct + '%</strong></div>'
+                + '<div class="progress"><div class="progress-bar' + (pct === 100 ? ' success' : '') + '" style="width:' + pct + '%"></div></div>'
+                + '</div>'
+                + (msHtml ? '<div class="stack" style="gap:6px;margin-top:12px">' + msHtml + '</div>' : '')
+                + '</div>';
+            }).join('') + '</div>'
+          : '<div class="card"><div class="empty-state">' + Utils.icon('folder') + '<h3>No projects yet</h3><p>Create a project to organize deliverables, deadlines, and GitHub links.</p></div></div>')
+        + '</div>';
+
+      document.getElementById('new-proj-btn').addEventListener('click', function () { openProjectModal(null); });
+      container.querySelectorAll('[data-edit]').forEach(function (btn) {
+        btn.addEventListener('click', function () { openProjectModal(byId[btn.getAttribute('data-edit')]); });
+      });
+      container.querySelectorAll('[data-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var p = byId[btn.getAttribute('data-del')];
+          if (!p) return;
+          Modal.confirm('Delete project', 'Delete "' + p.name + '"?', function () {
+            DB.remove('projects', p.id).then(function () { Notifications.info('Project deleted'); Router.render(); });
+          }, 'Delete');
+        });
+      });
+      container.querySelectorAll('[data-pms]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var p = byId[btn.getAttribute('data-proj')];
+          var idx = Number(btn.getAttribute('data-pms'));
+          if (!p || !p.milestones || !p.milestones[idx]) return;
+          p.milestones[idx].done = !p.milestones[idx].done;
+          DB.put('projects', p).then(function () { Router.render(); }).catch(function (err) { Notifications.error(err.message); });
+        });
+      });
+    });
+  }
+
+  window.ProjectsModule = { progress: projectProgress };
+  Router.register('projects', { title: 'Projects', icon: 'folder', render: render });
 })();

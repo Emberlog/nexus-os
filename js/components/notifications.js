@@ -1,25 +1,36 @@
-/* ============ Toast notifications ============ */
-const Notifications = (function () {
+/* js/components/notifications.js */
+(function () {
+  'use strict';
+
+  var history = [];
+
   function show(message, type) {
-    const root = document.getElementById('toast-root');
-    if (!root) return;
-    const toast = document.createElement('div');
-    toast.className = 'toast toast-' + (type || 'info');
-    toast.textContent = message;
-    root.appendChild(toast);
+    var kind = type || 'info';
+    history.unshift({ message: String(message), type: kind, time: new Date().toISOString() });
+    if (history.length > 25) history.pop();
 
-    requestAnimationFrame(() => toast.classList.add('show'));
+    var container = document.getElementById('toast-container');
+    if (!container) return;
 
-    setTimeout(() => {
-      toast.classList.remove('show');
-      setTimeout(() => toast.remove(), 300);
+    var el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.setAttribute('role', 'status');
+    el.textContent = String(message);
+    container.appendChild(el);
+
+    setTimeout(function () {
+      el.classList.add('fade-out');
+      setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, 280);
     }, 3200);
   }
 
-  return {
-    show,
-    success: (m) => show(m, 'success'),
-    error: (m) => show(m, 'error'),
-    info: (m) => show(m, 'info')
+  window.Notifications = {
+    show: show,
+    success: function (m) { show(m, 'success'); },
+    error: function (m) { show(m, 'error'); },
+    info: function (m) { show(m, 'info'); },
+    getHistory: function () { return history.slice(); }
   };
 })();

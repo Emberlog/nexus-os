@@ -1,54 +1,80 @@
+/* js/modules/settings.js */
 (function () {
-  Router.register('settings', { title: 'Settings', render: renderSettings });
+  'use strict';
 
-  async function renderSettings(root) {
-    const s = Settings.all();
-    root.innerHTML =
-      '<div class="page-header"><div><h2>Settings</h2><p>Customize your NEXUS OS experience.</p></div></div>' +
+  function render(container) {
+    var cfg = Settings.getAll();
+    var storageMode = DB.isFallback() ? 'LocalStorage Fallback' : 'IndexedDB (nexus-os v2)';
 
-      '<div class="card" style="margin-bottom:var(--space-4);">' +
-        '<div class="card-head"><h3>Appearance</h3></div>' +
-        row('Sidebar collapsed by default', 'Collapse sidebar on desktop', toggle('sidebarCollapsed', s.sidebarCollapsed)) +
-        row('Date format', 'How dates are displayed', '<select class="select" id="set-date" style="width:auto;"><option value="short"' + (s.dateFormat === 'short' ? ' selected' : '') + '>Short</option><option value="medium"' + (s.dateFormat === 'medium' ? ' selected' : '') + '>Medium</option><option value="long"' + (s.dateFormat === 'long' ? ' selected' : '') + '>Long</option></select>') +
-        row('Time format', '12 or 24 hour', '<select class="select" id="set-time" style="width:auto;"><option value="12h"' + (s.timeFormat === '12h' ? ' selected' : '') + '>12-hour</option><option value="24h"' + (s.timeFormat === '24h' ? ' selected' : '') + '>24-hour</option></select>') +
-      '</div>' +
+    container.innerHTML = '<div class="stack">'
+      + '<div class="page-head"><div><h2>Settings</h2><p class="page-sub">Preferences are saved locally in your browser.</p></div></div>'
 
-      '<div class="card" style="margin-bottom:var(--space-4);">' +
-        '<div class="card-head"><h3>About</h3></div>' +
-        '<div class="muted" style="font-size:13px;line-height:1.7;">' +
-          '<strong>NEXUS OS</strong> — One Dashboard. Your Entire Life.<br>' +
-          'Local-first personal productivity dashboard. All data stays on your device in IndexedDB / LocalStorage. No servers, no tracking, no telemetry.<br><br>' +
-          'Version 1.0 · Open source · MIT License' +
-        '</div>' +
-      '</div>' +
+      + '<section class="card">'
+      + '<div class="card-head"><h3 class="card-title">Interface &amp; Formatting</h3></div>'
+      + '<div class="setting-row">'
+      + '<div><div style="font-weight:500">Sidebar Collapsed by Default</div><div class="muted" style="font-size:12px">Start with the compact icon-only sidebar on desktop.</div></div>'
+      + '<div class="setting-control"><input type="checkbox" id="set-sidebar"' + (cfg.sidebarCollapsed ? ' checked' : '') + '></div>'
+      + '</div>'
 
-      '<div class="card">' +
-        '<div class="card-head"><h3>Storage Info</h3></div>' +
-        '<div class="muted" style="font-size:13px;">' +
-          'Storage mode: <strong>' + (DB.isFallback() ? 'LocalStorage fallback' : 'IndexedDB') + '</strong><br><br>' +
-          'Browser-based storage has limits: clearing browser data may delete your info. Use <a href="#/backup" style="color:var(--accent);">Data &amp; Backups</a> to export JSON backups regularly.' +
-        '</div>' +
-      '</div>';
+      + '<div class="setting-row">'
+      + '<div><div style="font-weight:500">Date Format</div><div class="muted" style="font-size:12px">Controls how dates appear across modules.</div></div>'
+      + '<div class="setting-control"><select class="select" id="set-date">'
+      + '<option value="short"' + (cfg.dateFormat === 'short' ? ' selected' : '') + '>Short</option>'
+      + '<option value="medium"' + (cfg.dateFormat === 'medium' ? ' selected' : '') + '>Medium</option>'
+      + '<option value="long"' + (cfg.dateFormat === 'long' ? ' selected' : '') + '>Long</option>'
+      + '</select></div>'
+      + '</div>'
 
-    root.querySelectorAll('[data-toggle]').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        Settings.set(cb.dataset.toggle, cb.checked);
-        if (cb.dataset.toggle === 'sidebarCollapsed') {
-          const sb = document.getElementById('sidebar');
-          if (window.innerWidth > 768) sb.classList.toggle('collapsed', cb.checked);
-        }
-        Notifications.success('Settings saved');
-      });
+      + '<div class="setting-row">'
+      + '<div><div style="font-weight:500">Time Format</div><div class="muted" style="font-size:12px">Choose 12-hour or 24-hour clock display.</div></div>'
+      + '<div class="setting-control"><select class="select" id="set-time">'
+      + '<option value="24h"' + (cfg.timeFormat === '24h' ? ' selected' : '') + '>24-hour</option>'
+      + '<option value="12h"' + (cfg.timeFormat === '12h' ? ' selected' : '') + '>12-hour</option>'
+      + '</select></div>'
+      + '</div>'
+
+      + '<div class="setting-row">'
+      + '<div><div style="font-weight:500">First Day of Week</div><div class="muted" style="font-size:12px">Calendar grid starting weekday.</div></div>'
+      + '<div class="setting-control"><select class="select" id="set-week">'
+      + '<option value="0"' + (Number(cfg.firstDayOfWeek) === 0 ? ' selected' : '') + '>Sunday</option>'
+      + '<option value="1"' + (Number(cfg.firstDayOfWeek) === 1 ? ' selected' : '') + '>Monday</option>'
+      + '</select></div>'
+      + '</div>'
+      + '</section>'
+
+      + '<section class="card">'
+      + '<div class="card-head"><h3 class="card-title">Storage &amp; Data Safety</h3></div>'
+      + '<div class="stack" style="gap:10px">'
+      + '<div class="row-between"><span class="muted">Active Storage Engine</span><strong>' + Utils.escapeHtml(storageMode) + '</strong></div>'
+      + '<div class="notice-banner warn"><span>Browser storage is local to this device and profile, and can be cleared by browser cleanup or private browsing. Export regular JSON backups.</span>'
+      + '<a class="btn btn-sm" href="#/backup">Open Data &amp; Backups</a></div>'
+      + '</div>'
+      + '</section>'
+
+      + '<section class="card">'
+      + '<div class="card-head"><h3 class="card-title">About NEXUS OS</h3></div>'
+      + '<p class="muted" style="font-size:13px">NEXUS OS v1.0.0 — "One Dashboard. Your Entire Life." A 100% offline, local-first personal productivity and life management operating system built with pure HTML5, CSS3, and Vanilla JavaScript.</p>'
+      + '</section>'
+      + '</div>';
+
+    document.getElementById('set-sidebar').addEventListener('change', function (e) {
+      Settings.set('sidebarCollapsed', e.target.checked);
+      Sidebar.applyCollapsed(e.target.checked);
+      Notifications.success('Sidebar preference saved');
     });
-    root.querySelector('#set-date').addEventListener('change', (e) => { Settings.set('dateFormat', e.target.value); Notifications.success('Saved'); });
-    root.querySelector('#set-time').addEventListener('change', (e) => { Settings.set('timeFormat', e.target.value); Notifications.success('Saved'); });
+    document.getElementById('set-date').addEventListener('change', function (e) {
+      Settings.set('dateFormat', e.target.value);
+      Notifications.success('Date format updated');
+    });
+    document.getElementById('set-time').addEventListener('change', function (e) {
+      Settings.set('timeFormat', e.target.value);
+      Notifications.success('Time format updated');
+    });
+    document.getElementById('set-week').addEventListener('change', function (e) {
+      Settings.set('firstDayOfWeek', Number(e.target.value));
+      Notifications.success('Calendar start day updated');
+    });
   }
 
-  function row(label, desc, control) {
-    return '<div class="settings-row"><div><div class="settings-label">' + Utils.escapeHtml(label) + '</div><div class="settings-desc">' + Utils.escapeHtml(desc) + '</div></div><div class="settings-actions">' + control + '</div></div>';
-  }
-
-  function toggle(key, checked) {
-    return '<label class="switch"><input type="checkbox" data-toggle="' + key + '"' + (checked ? ' checked' : '') + '><span class="switch-track"></span></label>';
-  }
+  Router.register('settings', { title: 'Settings', icon: 'settings', render: render });
 })();

@@ -1,67 +1,91 @@
-/* ============ Hash Router ============ */
-const Router = (function () {
-  const routes = {};
-  const listeners = [];
-  let current = null;
+/* js/router.js */
+(function () {
+  'use strict';
+
+  var routes = {};
+  var currentCleanup = null;
+  var currentRoute = null;
+
+  function parseHash() {
+    var raw = (window.location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0].trim();
+    return raw || 'dashboard';
+  }
 
   function register(name, config) {
     routes[name] = config;
   }
 
   function navigate(name) {
-    const hash = '#/' + name;
-    if (window.location.hash === hash) {
-      resolve();
+    var target = '#/' + name;
+    if (window.location.hash === target) {
+      render();
     } else {
-      window.location.hash = hash;
+      window.location.hash = target;
     }
   }
 
-  function parseHash() {
-    const raw = window.location.hash.replace(/^#\/?/, '');
-    const parts = raw.split('/').filter(Boolean);
-    return { name: parts[0] || 'dashboard', params: parts.slice(1) };
-  }
+  function render() {
+    var name = parseHash();
+    var route = routes[name] || routes.dashboard;
+    if (!route) return;
+    if (!routes[name]) name = 'dashboard';
 
-  function resolve() {
-    const { name, params } = parseHash();
-    const config = routes[name] || routes['dashboard'];
-    if (!config) return;
+    if (typeof currentCleanup === 'function') {
+      try { currentCleanup(); } catch (e) { console.error('Route cleanup error:', e); }
+      currentCleanup = null;
+    }
+    currentRoute = name;
 
-    current = name;
-    const content = document.getElementById('content');
-    const titleEl = document.getElementById('page-title');
+    var titleEl = document.getElementById('page-title');
+    if (titleEl) titleEl.textContent = route.title || 'NEXUS OS';
+    document.title = (route.title ? route.title + ' — ' : '') + 'NEXUS OS';
 
-    content.innerHTML = '';
-    if (titleEl) titleEl.textContent = config.title || name;
-
-    try {
-      config.render(content, params);
-    } catch (e) {
-      console.error('Route render failed:', e);
-      content.innerHTML =
-        '<div class="empty-state"><div class="empty-icon">' +
-        Utils.icon('x') + '</div><h2>Something went wrong</h2>' +
-        '<p>' + Utils.escapeHtml(e.message) + '</p></div>';
+    if (window.Sidebar && window.Sidebar.setActive) {
+      window.Sidebar.setActive(name);
+      window.Sidebar.closeMobile();
     }
 
-    listeners.forEach((fn) => {
-      try { fn(name); } catch (e) { console.warn(e); }
-    });
+    var container = document.getElementById('content');
+    if (!container) return;
+    container.innerHTML = '<div class="empty-state"><p>Loading...</p></div>';
+
+    Promise.resolve()
+      .then(function () { return route.render(container); })
+      .then(function (cleanup) {
+        if (currentRoute === name && typeof cleanup === 'function') {
+          currentCleanup = cleanup;
+        }
+      })
+      .catch(function (err) {
+        console.error('Module render failed (' + name + '):', err);
+        container.innerHTML = '<div class="error-box">'
+          + '<strong>Failed to render ' + Utils.escapeHtml(route.title || name) + '</strong>'
+          + '<p>' + Utils.escapeHtml(err && err.message ? err.message : String(err)) + '</p>'
+          + '<div><button class="btn btn-sm" id="retry-route-btn">Retry</button></div>'
+          + '</div>';
+        var btn = document.getElementById('retry-route-btn');
+        if (btn) btn.addEventListener('click', render);
+        if (window.Notifications) {
+          window.Notifications.show('Render error: ' + (err && err.message ? err.message : 'Unknown error'), 'error');
+        }
+      });
   }
 
-  function onChange(fn) {
-    listeners.push(fn);
-  }
-
-  function init() {
-    window.addEventListener('hashchange', resolve);
+  function start() {
+    window.addEventListener('hashchange', render);
     if (!window.location.hash) {
       window.location.hash = '#/dashboard';
     } else {
-      resolve();
+      render();
     }
   }
 
-  return { register, navigate, onChange, init, getCurrent: () => current };
+  window.Router = {
+    register: register,
+    navigate: navigate,
+    render: render,
+    start: start,
+    current: function () { return currentRoute; },
+    list: function () { return Object.keys(routes).map(function (k) { return { name: k, title: routes[k].title, icon: routes[k].icon }; }); }
+  };
 })();
