@@ -21,6 +21,8 @@ entirely in your browser. No backend, no build step, no npm, no tracking.
 - **Backup / restore** — JSON export & import with validation
 - **Settings** — appearance, date/time format, storage info
 
+Full step-by-step guide: [`ai-setup.md`](ai-setup.md).
+
 ## Tech stack
 
 - HTML5, CSS3, vanilla JavaScript (ES6+, classic scripts — no bundler)
