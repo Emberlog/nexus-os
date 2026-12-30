@@ -1,10 +1,11 @@
 /* ============ Database (IndexedDB with LocalStorage fallback) ============ */
 const DB = (function () {
   const DB_NAME = 'nexus-os';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORES = [
     'tasks', 'habits', 'habit_logs', 'goals', 'events',
-    'notes', 'projects', 'transactions', 'subjects', 'sessions'
+    'notes', 'projects', 'transactions', 'subjects', 'sessions',
+    'budgets', 'ai_chats'
   ];
 
   let db = null;
@@ -54,7 +55,6 @@ const DB = (function () {
     });
   }
 
-  /* ---- Fallback (LocalStorage JSON) ---- */
   function fbKey(store) { return 'nexus-os:store:' + store; }
 
   function fbGetAll(store) {
@@ -73,7 +73,6 @@ const DB = (function () {
     }
   }
 
-  /* ---- Public API ---- */
   async function getAll(store) {
     if (!STORES.includes(store)) throw new Error('Unknown store: ' + store);
     if (fallbackMode || !db) return fbGetAll(store);
